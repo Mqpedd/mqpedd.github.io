@@ -288,11 +288,14 @@
     fShown = 0,
     fRaf = 0;
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
-  // eases in softly and runs a few percent past the end before settling back:
-  // the small recoil when a card lands
+  // starts softly, speeds up, and slows into place with a tiny settle at the
+  // end (about 1%): no sudden jump when a card begins to move
   const easeLand = (t) => {
-    const c = 0.6; // about 1% past the spot
-    return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+    const c = 0.5;
+    const u = t * 2;
+    return t < 0.5
+      ? (u * u * ((c + 1) * u - c)) / 2
+      : ((u - 2) * (u - 2) * ((c + 1) * (u - 2) + c) + 2) / 2;
   };
 
   function layoutTimeline() {
@@ -948,65 +951,25 @@
     paint();
   }
 
-  /* ---------- Service cards on touch: open and close with the scroll ----------
-     No hover on a phone, so the scroll does it:
-     - a card opens while it sits in the reading zone of the screen
-     - scrolling up, it closes (animated) once it drops near the bottom edge,
-       where shrinking moves nothing you are looking at
-     - scrolling down, a card that has left the top of the screen is only
-       marked. It closes once the page has come to rest (finger off, flick
-       momentum finished), instantly, with the scroll corrected in the same
-       frame. Correcting the scroll while the page is still moving fights
-       iOS momentum and shows up as a jump, so it never happens mid-scroll.
-     Positions are read on scroll rather than with IntersectionObserver
-     margins, which are ignored when the page is shown inside a frame. */
-  if (matchMedia("(hover: none)").matches) {
-    const svcs = [...document.querySelectorAll(".svc")];
-    const pending = new Set();
+  /* ---------- Service cards on touch: open in the reading zone ----------
+     Phones keep every card at full size (see site.css). A card counts as
+     open ("in") while its middle sits in the middle band of the screen, so
+     the cards open as they arrive and close as they leave, in both
+     directions. Three rects read once per frame while scrolling: cheap. */
+  const deck = document.querySelector(".deck");
+  if (deck && !reduce && matchMedia("(hover: none)").matches) {
+    deck.classList.add("armed");
+    const svcs = [...deck.querySelectorAll(".svc")];
     let svcQueued = false;
-    let touching = false;
-    let idleTimer = 0;
-
-    function snapClose(el) {
-      // measure something below the card, collapse, then scroll by however
-      // far it really moved (0 where the browser anchored it already)
-      const ref = el.nextElementSibling || el.closest("section").nextElementSibling;
-      const before = ref ? ref.getBoundingClientRect().top : 0;
-      el.classList.add("snap");
-      el.classList.remove("is-open");
-      const after = ref ? ref.getBoundingClientRect().top : 0;
-      // instant: the page's smooth scrolling would otherwise animate the fix
-      if (after !== before) scrollBy({ top: after - before, behavior: "instant" });
-      requestAnimationFrame(() => el.classList.remove("snap"));
-    }
-    function settle() {
-      if (touching) return;
-      for (const el of pending) {
-        // only if it is still out of sight above; you may have scrolled back
-        if (el.classList.contains("is-open") && el.getBoundingClientRect().bottom < 0) snapClose(el);
-      }
-      pending.clear();
-    }
-    function armIdle() {
-      clearTimeout(idleTimer);
-      if (pending.size) idleTimer = setTimeout(settle, 220);
-    }
-    function checkSvcs() {
+    const checkSvcs = () => {
       svcQueued = false;
       const h = innerHeight;
-      for (const el of svcs) {
+      svcs.forEach((el) => {
         const r = el.getBoundingClientRect();
-        if (!el.classList.contains("is-open")) {
-          if (r.top < h * 0.6 && r.bottom > h * 0.25) el.classList.add("is-open");
-        } else if (r.bottom < 0) {
-          pending.add(el); // gone off the top: close once the page is at rest
-        } else {
-          pending.delete(el);
-          if (r.top > h * 0.85) el.classList.remove("is-open"); // near the bottom edge
-        }
-      }
-      armIdle();
-    }
+        const mid = (r.top + r.bottom) / 2;
+        el.classList.toggle("in", mid > h * 0.12 && mid < h * 0.82);
+      });
+    };
     const queueSvcs = () => {
       if (!svcQueued) {
         svcQueued = true;
@@ -1015,10 +978,6 @@
     };
     addEventListener("scroll", queueSvcs, { passive: true });
     addEventListener("resize", queueSvcs);
-    addEventListener("touchstart", () => { touching = true; clearTimeout(idleTimer); }, { passive: true });
-    const lift = () => { touching = false; armIdle(); };
-    addEventListener("touchend", lift, { passive: true });
-    addEventListener("touchcancel", lift, { passive: true });
     checkSvcs();
   }
 
@@ -1029,12 +988,17 @@
   }
 
   /* ---------- Frame loop ---------- */
-  // phones: the background drifts slowly, so 30 fps looks the same and halves
-  // the repaint work behind everything else on the page
-  const touchFps = matchMedia("(hover: none)").matches;
-  let bgTick = 0;
+  // phones: the background is redrawn only when the scroll has moved it, and
+  // without the slow drift. A background that changes every frame forces the
+  // whole page on top of it to be composited again every frame.
+  const touchBg = matchMedia("(hover: none)").matches;
+  let bgDrawnAt = -1;
   function frame(now) {
-    if (!touchFps || (bgTick++ & 1) === 0 || reduce) drawBg(reduce ? 0 : now, scrollK);
+    if (!touchBg) drawBg(reduce ? 0 : now, scrollK);
+    else if (Math.abs(scrollK - bgDrawnAt) > 0.004) {
+      drawBg(0, scrollK);
+      bgDrawnAt = scrollK;
+    }
     if (!reduce) {
       tilt.x = lerp(tilt.x, tilt.tx, 0.08);
       tilt.y = lerp(tilt.y, tilt.ty, 0.08);
@@ -1044,7 +1008,8 @@
     }
   }
   addEventListener("resize", () => {
-    sizeBg();
+    sizeBg(); // resizing clears the canvas
+    bgDrawnAt = -1;
     shapeNotch();
     if (reduce) drawBg(0, scrollK);
   });
@@ -1067,6 +1032,63 @@
   if (asked === "de" || asked === "en") saved = asked;
   setLang(saved);
   document.fonts.ready.then(layoutTimeline);
+
+  /* ---------- Scroll progress bar: along the top, round the header ----------
+     The path follows the same curve as the nav (see shapeNotch), pushed out
+     by half the line's width so it sits flush against the outside edge. */
+  const sprog = document.querySelector(".sprog");
+  if (sprog) {
+    const sTrack = sprog.querySelector(".sprog-track");
+    const sFill = sprog.querySelector(".sprog-fill");
+    const sGrad = sprog.querySelector("#sprog-grad");
+    let sLen = 1;
+    const layoutSprog = () => {
+      const W = document.documentElement.clientWidth;
+      const w = innerWidth <= 780 ? Math.min(innerWidth - 16, 330) : 700;
+      const h = 52;
+      const o = innerWidth <= 880 ? 1 : 1.5; // half the line width
+      const x = (W - w) / 2;
+      const t = o; // the top run, flush with the top of the screen
+      const b = h + o; // the run under the nav
+      const d =
+        `M0,${t} L${x},${t} ` +
+        `C${x + 14},${t} ${x + 20},${4 + o} ${x + 26 - o * 0.5},${14 + o} ` +
+        `L${x + 40 - o * 0.5},${40 + o} ` +
+        `C${x + 44},${48 + o} ${x + 50},${b} ${x + 62},${b} ` +
+        `L${x + w - 62},${b} ` +
+        `C${x + w - 50},${b} ${x + w - 44},${48 + o} ${x + w - 40 + o * 0.5},${40 + o} ` +
+        `L${x + w - 26 + o * 0.5},${14 + o} ` +
+        `C${x + w - 20},${4 + o} ${x + w - 14},${t} ${x + w},${t} L${W},${t}`;
+      sTrack.setAttribute("d", d);
+      sFill.setAttribute("d", d);
+      sGrad.setAttribute("x2", W);
+      sprog.setAttribute("viewBox", `0 0 ${W} 64`);
+      sprog.style.width = W + "px";
+      sLen = sFill.getTotalLength();
+      sFill.style.strokeDasharray = `${sLen} ${sLen}`;
+      paintSprog();
+    };
+    let sprogQueued = false;
+    const paintSprog = () => {
+      sprogQueued = false;
+      const max = document.documentElement.scrollHeight - innerHeight;
+      const k = clamp(scrollY / Math.max(1, max));
+      sFill.style.strokeDashoffset = (sLen * (1 - k)).toFixed(1);
+      sFill.style.opacity = k > 0.001 ? "1" : "0"; // no stray round cap at 0
+    };
+    addEventListener(
+      "scroll",
+      () => {
+        if (!sprogQueued) {
+          sprogQueued = true;
+          requestAnimationFrame(paintSprog);
+        }
+      },
+      { passive: true },
+    );
+    addEventListener("resize", layoutSprog);
+    layoutSprog();
+  }
 
   /* ---------- Coming back from the specs page: land on the right section ----------
      Links to index.html#section are remembered when clicked, because some

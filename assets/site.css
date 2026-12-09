@@ -1072,6 +1072,48 @@ p {
     background: #00ca4e;
   }
 }
+/* phones: the same static layout. Every card is open from the start, with
+   no unfolding, no lean and no drifting mark: nothing in the deck animates,
+   so scrolling past it costs no layout or repaint work at all */
+@media (hover: none) {
+  .deck {
+    grid-auto-rows: auto;
+  }
+  .svc {
+    height: auto;
+  }
+  .svc-shell {
+    position: relative;
+    height: auto;
+    transform: none;
+    transition: none;
+    contain: none;
+  }
+  .svc-chrome,
+  .ico {
+    transform: none;
+    transition: none;
+  }
+  .ico {
+    left: 0%;
+  }
+  .svc-text {
+    height: auto;
+    transition: none;
+  }
+  .svc-mark {
+    animation: none;
+  }
+  .dots .d-red {
+    background: #ff605c;
+  }
+  .dots .d-amber {
+    background: #ffbd44;
+  }
+  .dots .d-green {
+    background: #00ca4e;
+  }
+}
 /* ---------- Builds ---------- */
 .build {
   display: flex;
@@ -2835,5 +2877,155 @@ h4,
     width: 2px;
     height: 26px;
     background: var(--c-hot);
+  }
+}
+
+/* ---------- Phones: stop repainting what nobody can see ----------
+   1. The glass cards are nearly opaque, so the blur behind them is invisible,
+      yet it was re-rendered on every frame for every card on screen.
+   2. The cursor spotlight bloom has no cursor to follow on a phone.
+   3. The hero's glow moves from the wrapper onto the PC itself, so the glow is
+      drawn once and floats with it instead of being recalculated each frame. */
+@media (hover: none) {
+  .gcard,
+  .glass.gcard {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .g-bloom {
+    display: none;
+  }
+  .pc-in,
+  .pc-in:hover {
+    filter: none;
+  }
+  .pc {
+    filter: drop-shadow(0 0 26px rgba(255, 59, 48, 0.35))
+      drop-shadow(0 46px 40px rgba(0, 0, 0, 0.7));
+  }
+}
+
+/* ---------- Phones: the service cards open and close, lightweight ----------
+   The original unfold, rebuilt so the cards never change size. Outside the
+   reading zone a card is "closed": leaning a little, dimmed, icon enlarged,
+   dots off and its details tucked away. In the zone it straightens and the
+   details slide in. Only transform, opacity and a few tiny colours change,
+   which the phone's graphics chip handles without re-laying out the page. */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .deck.armed .svc .svc-shell {
+    transition:
+      transform 600ms var(--ease),
+      opacity 500ms var(--ease);
+  }
+  .deck.armed .svc:not(.in) .svc-shell {
+    opacity: 0.6;
+    transform: skewX(5deg) scale(0.97);
+  }
+  .deck.armed .svc .ico {
+    transform-origin: 0 50%;
+    transition: transform 600ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  .deck.armed .svc:not(.in) .ico {
+    transform: scale(1.18);
+  }
+  .deck.armed .svc .dots i {
+    transition:
+      background-color 250ms var(--ease),
+      box-shadow 250ms var(--ease);
+  }
+  .deck.armed .svc.in .dots i:nth-child(1) { transition-delay: 150ms; }
+  .deck.armed .svc.in .dots i:nth-child(2) { transition-delay: 250ms; }
+  .deck.armed .svc.in .dots i:nth-child(3) { transition-delay: 350ms; }
+  .deck.armed .svc:not(.in) .dots i {
+    background: rgba(255, 255, 255, 0.16);
+    box-shadow: none;
+  }
+  .deck.armed .svc .svc-text > p,
+  .deck.armed .svc .kit li,
+  .deck.armed .svc .svc-cta {
+    transition:
+      transform 500ms var(--ease),
+      opacity 400ms var(--ease);
+  }
+  .deck.armed .svc.in .svc-text > p { transition-delay: 120ms; }
+  .deck.armed .svc.in .kit li:nth-child(1) { transition-delay: 200ms; }
+  .deck.armed .svc.in .kit li:nth-child(2) { transition-delay: 250ms; }
+  .deck.armed .svc.in .kit li:nth-child(3) { transition-delay: 300ms; }
+  .deck.armed .svc.in .kit li:nth-child(4) { transition-delay: 350ms; }
+  .deck.armed .svc.in .kit li:nth-child(5) { transition-delay: 400ms; }
+  .deck.armed .svc.in .svc-cta { transition-delay: 420ms; }
+  .deck.armed .svc:not(.in) .svc-text > p,
+  .deck.armed .svc:not(.in) .kit li,
+  .deck.armed .svc:not(.in) .svc-cta {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------- Process cards: red accents ----------
+   Numbers and the line stay white. The red sits in the icons, a short bar
+   under the number and a soft glow low in each card. All static. */
+.flow-step {
+  background-image: radial-gradient(
+    120% 60% at 100% 110%,
+    rgba(255, 59, 48, 0.16),
+    transparent 60%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(255, 59, 48, 0.35);
+}
+.fs-ico {
+  stroke: var(--c-hot);
+  filter: drop-shadow(0 0 8px rgba(255, 59, 48, 0.45));
+}
+.fs-top .fs-no {
+  position: relative;
+  padding-bottom: 12px;
+}
+.fs-top .fs-no::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c-hot);
+  box-shadow: 0 0 10px rgba(255, 59, 48, 0.7);
+}
+
+/* ---------- Scroll progress bar: along the top, round the header ----------
+   One line runs along the top edge of the screen, dips down and round the
+   outline of the nav, and carries on to the right edge. The fill grows
+   along it from left to right with the scroll. site.js builds the path from
+   the nav's shape. One dash offset change per frame. */
+.sprog {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 51;
+  width: 100vw;
+  height: 64px;
+  overflow: visible;
+  pointer-events: none;
+}
+.sprog path {
+  fill: none;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.sprog-track {
+  stroke: rgba(255, 59, 48, 0.18);
+}
+.sprog-fill {
+  stroke: url(#sprog-grad);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(255, 59, 48, 0.95))
+    drop-shadow(0 0 14px rgba(255, 59, 48, 0.5));
+}
+@media (max-width: 880px) {
+  .sprog path {
+    stroke-width: 2;
   }
 }
